@@ -239,15 +239,52 @@ def check_device_signal_for_locations(device_code: str) -> dict[str, Any]:
     }
 
 
-def link_genetic_to_research(sample_id: int) -> dict[str, Any]:
-    """将遗传样本送检结果关联到研究成果模块。"""
+def link_genetic_to_research(
+    sample_id: int,
+    certificate_no: str | None = None,
+    amount: float | None = None,
+) -> dict[str, Any]:
+    """用分样领用凭据把遗传样本送检结果登记为研究成果。
+
+    没有有效分样凭据的送检样本只能返回错误，不会被写进研究成果。
+    """
+    from app.aliquot_store import aliquot_store
+    from app.services.aliquot import aliquot_service
     from app.store import store
+
     sample = store.find("genetic_sample", sample_id)
     if not sample:
         return {"error": f"遗传样本 {sample_id} 不存在"}
 
     if sample.get("status") != "已送检":
         return {"error": f"样本 {sample_id} 尚未送检，当前状态：{sample.get('status')}"}
+
+    if certificate_no:
+        cert, reason = aliquot_service.valid_certificate(
+            certificate_no, sample_id=sample_id, amount=amount)
+        if cert is None:
+            return {"error": reason}
+    else:
+        # 未指定凭据时，只接受签发在这份母样上、且未失效的凭据。
+        cert = next(
+            (
+                row for row in reversed(aliquot_store.rows())
+                if int(row.get("母样id", 0)) == int(sample_id)
+                and row.get("status") in ("待发放", "已发放")
+            ),
+            None,
+        )
+        if cert is None:
+            return {
+                "error": (
+                    f"样本 {sample_id} 没有有效的分样领用凭据，"
+                    "请先完成分样申请与发放后再登记成果"
+                )
+            }
+        _, reason = aliquot_service.valid_certificate(
+            str(cert.get("凭据编号")), sample_id=sample_id, amount=amount)
+        if reason != "凭据有效":
+            return {"error": reason}
 
     species = str(sample.get("来源个体", ""))
     sample_type = str(sample.get("样本类型", ""))
@@ -263,13 +300,26 @@ def link_genetic_to_research(sample_id: int) -> dict[str, Any]:
         "发表年份": str(date.today().year),
         "引用次数": "0",
         "登记人": str(sample.get("采集人", "")),
-        "备注说明": f"基于遗传样本 #{sample_id}（{sample_type}）分析",
+        "分样凭据编号": cert.get("凭据编号"),
+        "引用母样id": cert.get("母样id"),
+        "引用母样样本编号": cert.get("母样样本编号"),
+        "引用领取量": cert.get("领取量"),
+        "引用单位": cert.get("单位"),
+        "备注说明": (
+            f"基于遗传样本 #{sample_id}（{sample_type}）分析；"
+            f"引用分样凭据 {cert.get('凭据编号')}，领取 {cert.get('领取量'):g} 毫升"
+        ),
         "status": "待登记",
         "pending": True,
         "abnormal": False,
     }
     rows.append(output)
-    return {"created": True, "research_id": new_id, "research_output": output}
+    return {
+        "created": True,
+        "research_id": new_id,
+        "research_output": output,
+        "certificate": cert,
+    }
 
 
 def build_annual_summary(year: int) -> dict[str, Any]:

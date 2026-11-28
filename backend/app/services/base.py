@@ -15,6 +15,10 @@ class BaseModuleService:
     ACTION_RULES: dict[str, str] = {}
     NEGATIVE_ACTIONS: list[str] = []
 
+    def __init__(self) -> None:
+        # 登记校验的业务错误（区别于必填字段缺失），由路由原样返回给前端。
+        self.last_create_error: str | None = None
+
     def list_entries(
         self,
         *,
@@ -44,20 +48,34 @@ class BaseModuleService:
         return store.find(self.MODULE, entry_id)
 
     def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+        self.last_create_error = None
         missing = [
             field for field in self.REQUIRED_FIELDS
             if not str(values.get(field) or "").strip()
         ]
         if missing:
             return None, missing
+        business_error = self.validate_create(values)
+        if business_error:
+            self.last_create_error = business_error
+            return None, []
         rows = store.rows(self.MODULE)
         entry = {"id": max((int(row.get("id", 0)) for row in rows), default=0) + 1}
         entry.update({field: values.get(field) for field in self.LIST_FIELDS})
         entry["status"] = self.STATUS_ORDER[0]
         entry["pending"] = True
         entry["abnormal"] = False
+        self.decorate_entry(entry, values)
         rows.append(entry)
         return entry, []
+
+    def validate_create(self, values: dict[str, Any]) -> str | None:
+        """登记前的业务校验；子类覆盖后返回可读错误，None 表示通过。"""
+        return None
+
+    def decorate_entry(self, entry: dict[str, Any], values: dict[str, Any]) -> None:
+        """登记成功后补充派生字段；子类按需覆盖。"""
+        return None
 
     def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
         entry = store.find(self.MODULE, entry_id)

@@ -69,6 +69,41 @@ npm run dev
 | 数据分析 | `data_analysis` | 分析记录 | 分析主题、数据来源、分析方法 |
 | 年度总结 | `annual_summary` | 总结报告 | 报告年份、覆盖物种、主要发现 |
 
+## 遗传样本分样领用凭据
+
+遗传样本档案多了两个核定字段：`母样余量`（当前实物剩余毫升数）和 `留样量`
+（不可动用的下限）。分样领用凭据不属于 18 个业务模块，独立存放在
+`backend/app/aliquot_store.py`，接口在 `backend/app/routers/aliquot.py`。
+
+核定规则（全部在 `app/services/aliquot.py` 里判断）：
+
+- 可领用量 = 母样余量 - 留样量；每次签发后母样余量都不得低于留样量。
+  一份 5 毫升、留样 2 毫升的母样最多只能签出 3 毫升。
+- 两笔申请同时到达时串行核定，先到先得；未获配的一笔返回
+  `结论 = 需重新申请` 和 `下次受理.可受理量/需补足`。
+- 同一送检编号重复提交只扣一次领用量，返回原凭据（`重复提交 = true`、
+  `本次扣减量 = 0`）；换母样复用同一送检编号会被拒绝。
+- 凭据绑定母样 id 与样本编号，不能挪用到别的实物母样。
+- 签发时把母样余量、留样量冻结为快照；后续复核（成果登记、`/verify`）
+  只认快照，改动母样当前留样规则不会让已签出的分样失效。
+- 库管可接管、发放仍为 `待发放` 的凭据；发放后凭据状态为 `已发放`。
+
+成果登记（`POST /api/research_output` 或
+`POST /api/cross/research/from-genetic/{id}?certificate_no=...&amount=...`）
+必须引用有效凭据并记录原母样 id 与领取量；没有有效分样的报告不能登记。
+
+```text
+GET  /api/aliquot/availability?sample_id=4
+POST /api/aliquot/requests            {sample_id, submission_no, amount, team}
+GET  /api/aliquot?sample_id=4
+POST /api/aliquot/{id}/takeover       {custodian}
+POST /api/aliquot/{id}/release        {custodian}
+GET  /api/aliquot/verify/by-no?certificate_no=ALQ-0001
+```
+
+回归测试：`cd backend && .venv/bin/python -m unittest discover -s tests`
+（`tests/test_aliquot.py` 覆盖上述场景）。
+
 ## 约定
 
 - 全部模块共享`frontend/src/views/WorkbenchView.vue|tsx`和一套资源路由。

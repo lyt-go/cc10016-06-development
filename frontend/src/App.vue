@@ -13,7 +13,7 @@
         <span class="head-desc">生态学家、野外考察队员和数据分析师共同追踪野生动物活动轨迹，记录行为观测数据，分析种群迁徙规律后按研究周期汇总报告。</span>
         <span class="head-user">当前值班：应用开发组</span>
       </header>
-      <RouterView />
+      <RouterView :key="$route.path" />
     </main>
   </div>
 </template>

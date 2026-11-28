@@ -72,9 +72,14 @@ def check_locations_by_device(device_code: str):
 
 
 @router.post("/research/from-genetic/{sample_id}")
-def create_research_from_genetic(sample_id: int):
-    """将遗传样本送检结果创建为研究成果。"""
-    result = link_genetic_to_research(sample_id)
+def create_research_from_genetic(
+    sample_id: int,
+    certificate_no: str | None = None,
+    amount: float | None = None,
+):
+    """用分样领用凭据把遗传样本送检结果创建为研究成果。"""
+    result = link_genetic_to_research(
+        sample_id, certificate_no=certificate_no, amount=amount)
     if "error" in result:
         raise HTTPException(status_code=400, detail=result["error"])
     return result

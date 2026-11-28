@@ -1,6 +1,14 @@
 import { request } from './client'
 import { moduleMeta } from '@/data/modules'
-import type { ActionResult, EntryRow, OverviewResult, PageResult } from '@/data/types'
+import type {
+  ActionResult,
+  AliquotAvailability,
+  AliquotCertificate,
+  AliquotReceipt,
+  EntryRow,
+  OverviewResult,
+  PageResult,
+} from '@/data/types'
 
 export { moduleMeta }
 
@@ -101,6 +109,75 @@ export async function createResearchFromGenetic(sampleId: number): Promise<any> 
   const response = await request(`/api/cross/research/from-genetic/${sampleId}`, { method: 'POST' })
   if (!response.ok) throw new Error('研究成果生成失败')
   return await response.json()
+}
+
+// 分样领用凭据
+export async function loadAliquotAvailability(sampleId: number): Promise<AliquotAvailability> {
+  const response = await request(`/api/aliquot/availability?sample_id=${sampleId}`)
+  const payload = await response.json()
+  if (!response.ok) throw new Error(payload.detail ?? '分样核定失败')
+  return payload
+}
+
+export async function listAliquots(
+  filters: { sample_id?: number; submission_no?: string; status?: string } = {},
+): Promise<{ items: AliquotCertificate[]; total: number }> {
+  const query = new URLSearchParams(
+    Object.entries(filters)
+      .filter(([, value]) => value !== undefined && value !== '')
+      .map(([key, value]) => [key, String(value)]),
+  ).toString()
+  const response = await request(`/api/aliquot?${query}`)
+  if (!response.ok) throw new Error('分样凭据读取失败')
+  return await response.json()
+}
+
+export async function submitAliquotRequest(payload: {
+  sample_id: number
+  submission_no: string
+  amount: number
+  team?: string
+  purpose?: string
+  operator?: string
+}): Promise<AliquotReceipt> {
+  const response = await request('/api/aliquot/requests', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return await response.json()
+}
+
+export async function takeoverAliquot(
+  certId: number,
+  custodian: string,
+): Promise<{ ok: boolean; message: string; certificate: AliquotCertificate }> {
+  const response = await request(`/api/aliquot/${certId}/takeover`, {
+    method: 'POST',
+    body: JSON.stringify({ custodian }),
+  })
+  const payload = await response.json()
+  if (!response.ok) throw new Error(payload.detail ?? '接管分样失败')
+  return payload
+}
+
+export async function releaseAliquot(
+  certId: number,
+  custodian: string,
+): Promise<{ ok: boolean; message: string; certificate: AliquotCertificate }> {
+  const response = await request(`/api/aliquot/${certId}/release`, {
+    method: 'POST',
+    body: JSON.stringify({ custodian }),
+  })
+  const payload = await response.json()
+  if (!response.ok) throw new Error(payload.detail ?? '发放分样失败')
+  return payload
+}
+
+export async function verifyAliquot(certNo: string): Promise<any> {
+  const response = await request(`/api/aliquot/verify/by-no?certificate_no=${encodeURIComponent(certNo)}`)
+  const payload = await response.json()
+  if (!response.ok) throw new Error(payload.detail ?? '凭据复核失败')
+  return payload
 }
 
 export async function buildAnnualSummary(year: number): Promise<any> {
